@@ -34,7 +34,17 @@ phase-1/
   descriptive_statistics.ipynb   # downloads AIDev and reproduces the Phase 1 figures and headline numbers
   figures/                       # plots exported by the notebook
   data/                          # local slim copy of the PR table (git-ignored, created on first run)
-phase-2/                         # Phase 2 work (to come)
+phase-2/
+  01_explore_study_timeline.ipynb    # AIDev facts behind the study timeline (decision 0001)
+  02_prepare_aidev_for_study.ipynb   # builds the AIDev extract data/aidev_study_prs.csv (decision 0002)
+  03_event_study_did.ipynb           # RQ analysis on dataset/study_prs.csv: EDA/balance, pre/post trends, DiD, IPW event study
+dataset/
+  download_dataset.py            # step 1 of setup: downloads the two files below from Google Drive
+  study_prs.csv                  # one row per PR, all study repositories (git-ignored, ~4.2 GB)
+  study_repos.csv                # one row per repository: name, status, PR counts (git-ignored)
+  collect_github_prs.py          # how study_prs.csv was collected from the GitHub API (decision 0003)
+  collect_pr_sizes.py            # optional second pass: PR additions / deletions / changed files
+decisions/                       # decision records: timeline, AIDev extract, GitHub API collection, established repositories
 results/
   Phase-1-ResearchDesignPresentation.pptx
 ```
@@ -43,13 +53,36 @@ results/
 
 Requires Python 3.12+ (the project was developed with 3.14).
 
+### 1. Download the study dataset
+
+The study dataset is too large for git and is shared on Google Drive:
+
+| File | Size | Contents |
+| --- | ---: | --- |
+| [`study_prs.csv`](https://drive.google.com/file/d/1P4nch627Cy1WbhRPYa5z0YpLzUoWxBgv/view?usp=sharing) | ~4.2 GB | one row per PR (13.3M PRs, 24,749 repositories, January 2024 – March 2026) |
+| [`study_repos.csv`](https://drive.google.com/file/d/1x46Tzl3VcEQQOy0Ey_iDGVcicDItPc6A/view?usp=sharing) | ~3.3 MB | one row per repository: current name, collection status, PR counts |
+
+Download both into `dataset/` first:
+
+```bash
+python dataset/download_dataset.py                   
+```
+
+The script needs only the Python standard library. It resumes an interrupted download if you run it again, and it checks each file against a SHA-256 checksum. Running it when the files are already there just verifies them.
+
+You don't need to re-collect the data from the GitHub API. `dataset/collect_github_prs.py` and [decisions/0003](decisions/0003-github-api-collection.md) document how it was built.
+
+### 2. Install the dependencies
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 pip install pandas pyarrow matplotlib huggingface_hub jupyter
 ```
 
-Then open and run the notebook from inside `phase-1/` (it uses relative `data/` and `figures/` paths):
+### 3. Phase 1 notebook
+
+Open and run the notebook from inside `phase-1/` (it uses relative `data/` and `figures/` paths):
 
 ```bash
 cd phase-1

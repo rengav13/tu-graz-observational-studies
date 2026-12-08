@@ -15,9 +15,9 @@ Facts from AIDev v5 that shape the choice (computed from `all_pull_request.parqu
 
 | Element | Choice |
 | --- | --- |
-| Observation window | **January 2024 – March 2026** (27 months) |
+| Observation window | **January 2024 – March 2026** (27 months). Amended by [0004](0004-established-repositories.md): the analysis uses April 2024 – March 2026; January – March 2024 only selects established repositories |
 | Time unit | Calendar month (UTC), assigned by the PR's `created_at` |
-| Pre-period | January 2024 – April 2025 (before agent use was widespread) |
+| Pre-period | January 2024 – April 2025 (before agent use was widespread); April 2024 – April 2025 after [0004](0004-established-repositories.md) |
 | Treatment | A repository is treated from the month of its first agentic PR in AIDev (staggered adoption) |
 | Main sample | Repositories whose first agentic PR falls in **May – December 2025** (~13.4k of the 25.4k in `repository.parquet`), giving at least 16 pre-months and 3 post-months |
 | Controls | Repositories adopting in January – March 2026 act as not-yet-treated controls until their adoption month |
@@ -30,7 +30,7 @@ Facts from AIDev v5 that shape the choice (computed from `all_pull_request.parqu
 
 ## Consequences
 
-- The 16-month pre-period lets us check pre-trends and covers a full year of seasonality before agent use took off.
+- The 16-month pre-period lets us check whether treated and control repositories moved in parallel before adoption, and covers a full year of seasonality before agent use took off.
 - A May 2025 – December 2025 cohort supports a staggered difference-in-differences / event-study design rather than a cross-sectional comparison of adoption intensity.
 - Data collection covers about 350k repository-months (13.4k repositories × 27 months), or about 680k if all 25.4k repositories are collected so that the not-yet-treated controls are included.
 - Starting in July 2024 instead would cut that cost by about a quarter, but would leave less than a full year of pre-period. We rejected this.

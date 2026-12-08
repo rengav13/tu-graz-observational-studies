@@ -1,3 +1,14 @@
 .idea
+.venv/
+__pycache__/
 phase-1/data/
 phase-2/data/
+
+# Large datasets: download with `python dataset/download_dataset.py` (see README)
+dataset/collect.log
+dataset/study_prs.csv
+dataset/study_pr_sizes.csv
+dataset/study_repos.csv
+dataset/*.part
+dataset/*.tmp
+dataset/backup_*/

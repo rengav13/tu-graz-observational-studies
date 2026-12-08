@@ -29,7 +29,9 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
+import http.client
 import json
+import socket
 import os
 import subprocess
 import sys
@@ -102,28 +104,47 @@ class GitHub:
         for attempt in range(retries):
             self._wait_for_quota()
             req = urllib.request.Request("https://api.github.com/graphql", data=body, headers=self.headers)
+            # timeout=90 only limits each socket read; GitHub sometimes keeps a connection open without answering,
+            # which blocked a worker for hours. A watchdog closes the socket after REQUEST_DEADLINE seconds.
+            holder, timer = {}, None
             try:
-                with urllib.request.urlopen(req, timeout=90) as r:
+                opener = urllib.request.build_opener(_SocketCapture(holder))
+                timer = threading.Timer(REQUEST_DEADLINE, _kill_socket, [holder])
+                timer.start()
+                with opener.open(req, timeout=90) as r:
                     out = json.load(r)
             except urllib.error.HTTPError as e:
                 if e.code in (403, 429):  # secondary rate limit
-                    time.sleep(int(e.headers.get("Retry-After") or 60))
+                    wait_s = min(int(e.headers.get("Retry-After") or 60), 600)
+                    e.close()
+                    log(f"HTTP {e.code} (secondary rate limit), waiting {wait_s} s")
+                    time.sleep(wait_s)
                     continue
                 if e.code in (500, 502, 503, 504):
                     if attempt >= 2:
                         raise ServerError(e.code)
+                    log(f"HTTP {e.code}, retrying in {5 * (attempt + 1)} s")
                     time.sleep(5 * (attempt + 1))
                     continue
                 raise
-            except (urllib.error.URLError, TimeoutError, ConnectionError):
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, http.client.HTTPException,
+                    json.JSONDecodeError) as e:
+                killed = " (no answer within %d s)" % REQUEST_DEADLINE if holder.get("killed") else ""
+                log(f"network error{killed} ({type(e).__name__}: {str(e)[:80]}), retrying in {10 * (attempt + 1)} s")
                 time.sleep(10 * (attempt + 1))
                 continue
+            finally:
+                if timer:
+                    timer.cancel()
             errors = out.get("errors") or []
             if any(e.get("type") == "RATE_LIMITED" for e in errors):
+                log("GraphQL RATE_LIMITED, waiting 60 s")
                 time.sleep(60)
                 continue
             data = out.get("data")
             if data is None:
+                if any("Something went wrong" in (e.get("message") or "") for e in errors):
+                    raise ServerError(f"GraphQL timeout: {errors}")  # heavy page: caller retries smaller
                 raise RuntimeError(f"GraphQL error: {errors}")
             rl = data.get("rateLimit")
             if rl:
@@ -132,6 +153,37 @@ class GitHub:
                     self.reset_at = datetime.fromisoformat(rl["resetAt"].replace("Z", "+00:00")).timestamp()
             return data
         raise RuntimeError("GitHub API: too many retries")
+
+
+REQUEST_DEADLINE = 180  # seconds for one whole GraphQL request (connect + response)
+
+
+class _SocketCapture(urllib.request.HTTPSHandler):
+    """HTTPS handler that remembers the connection's socket so the watchdog can close it."""
+
+    def __init__(self, holder: dict):
+        super().__init__()
+        self.holder = holder
+
+    def https_open(self, req):
+        holder = self.holder
+
+        class Conn(http.client.HTTPSConnection):
+            def connect(self):
+                super().connect()
+                holder["sock"] = self.sock
+
+        return self.do_open(Conn, req, context=self._context)
+
+
+def _kill_socket(holder: dict):
+    sock = holder.get("sock")
+    if sock is not None:
+        holder["killed"] = True
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 class ServerError(Exception):
@@ -182,12 +234,16 @@ def fetch_repo_prs(gh: GitHub, repo: str, start: datetime, end: datetime) -> tup
         while True:
             try:
                 res = gh.query(q, {"q": search, "n": page_size, "c": cursor})["search"]
-            except ServerError:
+            except ServerError as e:
                 if page_size <= 10:
                     raise
                 page_size //= 2
+                log(f"{repo}: heavy page ({str(e)[:40]}), retrying with {page_size} PRs per page")
                 continue
             queries += 1
+            page_size = min(100, page_size * 2)  # recover after a transient failure
+            if queries % 100 == 0:
+                log(f"{repo}: {queries} queries, {len(prs):,} PRs so far")
             if first and res["issueCount"] > SEARCH_CAP and b - a > timedelta(seconds=1):
                 mid = a + (b - a) / 2
                 ranges += [(a, mid), (mid + timedelta(seconds=1), b)]
