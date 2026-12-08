@@ -37,14 +37,22 @@ phase-1/
 phase-2/
   01_explore_study_timeline.ipynb    # AIDev facts behind the study timeline (decision 0001)
   02_prepare_aidev_for_study.ipynb   # builds the AIDev extract data/aidev_study_prs.csv (decision 0002)
-  03_event_study_did.ipynb           # RQ analysis on dataset/study_prs.csv: EDA/balance, pre/post trends, DiD, IPW event study
+  03_corrected_study_panel.ipynb     # sections 1-2: builds the repo x month panel from dataset/study_prs.csv, EDA, established repos (0004), balance, IPW weights
+  04_experiment_trend_before_event.ipynb         # section 3: trend before vs. after the event (treated repositories only)
+  04_experiment_real_adopters.ipynb              # section 3 with real adopters vs. one-off triers
+  04_experiment_time_to_merge_composition.ipynb  # time to merge without composition effects (fixed composition, PR level, pre-period selection)
+  05_build_study_panel.ipynb         # adds the repository flags real_adopter, always_merging, regular_before_adoption (0005)
+  06_event_study_did.ipynb           # sections 4-5: static DiD, IPW event study, robustness on the flagged samples, experience, intensity, summary
+  study_config.py                    # settings shared by all notebooks, and the data hand-off files with their settings check
+  study_flags.py                     # definitions of the repository flags (used by 05 and the experiments)
+  study_methods.py                   # estimators shared by the notebooks: event study (bootstrap), fixed-effects OLS
 dataset/
   download_dataset.py            # step 1 of setup: downloads the two files below from Google Drive
   study_prs.csv                  # one row per PR, all study repositories (git-ignored, ~4.2 GB)
   study_repos.csv                # one row per repository: name, status, PR counts (git-ignored)
   collect_github_prs.py          # how study_prs.csv was collected from the GitHub API (decision 0003)
   collect_pr_sizes.py            # optional second pass: PR additions / deletions / changed files
-decisions/                       # decision records: timeline, AIDev extract, GitHub API collection, established repositories
+decisions/                       # decision records: timeline, AIDev extract, GitHub API collection, established repositories, repository flags
 results/
   Phase-1-ResearchDesignPresentation.pptx
 ```
@@ -77,7 +85,7 @@ You don't need to re-collect the data from the GitHub API. `dataset/collect_gith
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install pandas pyarrow matplotlib huggingface_hub jupyter
+pip install pandas pyarrow matplotlib scikit-learn linearmodels huggingface_hub jupyter
 ```
 
 ### 3. Phase 1 notebook
@@ -90,6 +98,22 @@ jupyter notebook descriptive_statistics.ipynb
 ```
 
 On the first run the notebook downloads `all_pull_request.parquet` (~6.7 GB) into the Hugging Face cache (`~/.cache/huggingface`), then streams only the columns it needs into `phase-1/data/prs_light.parquet`. Later runs read the slim copy, so they're fast and use little memory (~350 MB).
+
+### 4. Phase 2 analysis
+
+Run the notebooks from inside `phase-2/`, in order:
+
+1. `03_corrected_study_panel.ipynb` reads the 4.2 GB `study_prs.csv`, runs sections 1–2 and saves the corrected panel and the IPW weights to `phase-2/data/` (`study_panel.parquet`, `ipw_weights.parquet`).
+2. `04_experiment_*.ipynb` (optional, any order) load that panel. `04_3_experiment_time_to_merge_composition.ipynb` also reads `study_prs.csv` for its PR-level model.
+3. `05_build_study_panel.ipynb` adds the repository flags and saves `study_panel_flagged.parquet`.
+4. `06_event_study_did.ipynb` loads the flagged panel for sections 4–5.
+
+Rerun 03 when the dataset, 03 itself or `study_config.py` changes, and 05 when `study_flags.py` changes; the later notebooks stop with an error if their input files were built with other settings.
+
+```bash
+cd phase-2
+jupyter notebook 03_corrected_study_panel.ipynb   # then 05_build_study_panel.ipynb, then 06_event_study_did.ipynb
+```
 
 ## Phase 1 results
 
